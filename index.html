@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#0d6e8c" />
+    <title>Terrain d'essai aquatique</title>
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+
+    <div id="hud" hidden>
+      <div id="crosshair"></div>
+      <div id="score"><strong id="score-value">0</strong> <span id="score-label">cible trempée</span></div>
+      <div id="tank">
+        <span id="tank-label">Eau</span>
+        <div id="tank-track"><div id="tank-fill"></div></div>
+      </div>
+      <p id="hint" role="status"></p>
+      <button id="pause" type="button" aria-label="Pause">II</button>
+    </div>
+
+    <div id="touch" hidden>
+      <div id="stick"><div id="knob"></div></div>
+      <button id="jump" type="button">Saut</button>
+      <button id="fire" type="button">Tir</button>
+    </div>
+
+    <main id="menu">
+      <h1>Terrain d'essai</h1>
+      <p>Trempe les cibles avec ton pistolet à eau. Quand il est vide, recharge à la piscine ou au puits.</p>
+      <dl id="help-desktop">
+        <div><dt>ZQSD ou WASD</dt><dd>Se déplacer</dd></div>
+        <div><dt>Souris</dt><dd>Viser, clic pour tirer</dd></div>
+        <div><dt>Espace</dt><dd>Sauter</dd></div>
+        <div><dt>Maj</dt><dd>Courir</dd></div>
+      </dl>
+      <dl id="help-touch">
+        <div><dt>Pouce gauche</dt><dd>Se déplacer</dd></div>
+        <div><dt>Pouce droit</dt><dd>Viser en glissant</dd></div>
+        <div><dt>Bouton Tir</dt><dd>Tirer, et viser en glissant dessus</dd></div>
+      </dl>
+      <div class="actions">
+        <button id="play" type="button" disabled>Chargement</button>
+        <button id="sound" type="button" aria-pressed="true">Son activé</button>
+      </div>
+    </main>
+
+    <div id="rotate"><p>Tourne ton téléphone à l'horizontale pour jouer.</p></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
