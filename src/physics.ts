@@ -2,58 +2,122 @@
 
 export interface Vec3 { x: number; y: number; z: number }
 export interface Box { min: Vec3; max: Vec3 }
-export interface Body { pos: Vec3; vel: Vec3; onGround: boolean }
+/** `pos` est au niveau des pieds. `height` change quand le joueur s'accroupit. */
+export interface Body { pos: Vec3; vel: Vec3; onGround: boolean; height: number }
 
-/** Rayon et hauteur du joueur, en mètres. `pos` est au niveau des pieds. */
 export const BODY_RADIUS = 0.35;
-export const BODY_HEIGHT = 1.75;
-export const GRAVITY = 18;
+export const STAND_HEIGHT = 1.78;
+export const CROUCH_HEIGHT = 1.15;
+export const GRAVITY = 19;
+/** Marche la plus haute montée sans sauter. */
+export const STEP_HEIGHT = 0.42;
+const CELL = 16;
 
 export function box(x: number, y: number, z: number, w: number, h: number, d: number): Box {
   return { min: { x: x - w / 2, y, z: z - d / 2 }, max: { x: x + w / 2, y: y + h, z: z + d / 2 } };
 }
 
-function overlaps(p: Vec3, b: Box): boolean {
-  return (
-    p.x + BODY_RADIUS > b.min.x && p.x - BODY_RADIUS < b.max.x &&
-    p.z + BODY_RADIUS > b.min.z && p.z - BODY_RADIUS < b.max.z &&
-    p.y + BODY_HEIGHT > b.min.y && p.y < b.max.y
-  );
-}
+/** Obstacles rangés par cases de 16 m : sur une grande carte, on ne teste que ce qui est proche. */
+export class Colliders {
+  readonly all: Box[] = [];
+  private readonly cells = new Map<number, Box[]>();
+  private readonly seen = new Set<Box>();
+  private readonly found: Box[] = [];
 
-/** Avance le corps d'un pas, un axe à la fois, pour glisser le long des murs. */
-export function moveBody(body: Body, dt: number, boxes: readonly Box[], islandRadius: number): void {
-  const { pos, vel } = body;
-  for (const axis of ['x', 'z'] as const) {
-    pos[axis] += vel[axis] * dt;
+  private key(i: number, j: number): number { return (i + 512) * 1024 + j + 512; }
+
+  add(...boxes: Box[]): void {
     for (const b of boxes) {
-      if (!overlaps(pos, b)) continue;
-      pos[axis] = vel[axis] > 0 ? b.min[axis] - BODY_RADIUS : b.max[axis] + BODY_RADIUS;
-      vel[axis] = 0;
+      this.all.push(b);
+      for (let i = Math.floor(b.min.x / CELL); i <= Math.floor(b.max.x / CELL); i++) {
+        for (let j = Math.floor(b.min.z / CELL); j <= Math.floor(b.max.z / CELL); j++) {
+          const k = this.key(i, j);
+          const cell = this.cells.get(k);
+          if (cell) cell.push(b); else this.cells.set(k, [b]);
+        }
+      }
     }
   }
 
-  const distance = Math.hypot(pos.x, pos.z);
-  if (distance > islandRadius) {
-    pos.x *= islandRadius / distance;
-    pos.z *= islandRadius / distance;
+  /** Obstacles des cases qui touchent ce rectangle. Le tableau est réutilisé à l'appel suivant. */
+  near(minX: number, minZ: number, maxX: number, maxZ: number): readonly Box[] {
+    this.seen.clear();
+    this.found.length = 0;
+    for (let i = Math.floor(minX / CELL); i <= Math.floor(maxX / CELL); i++) {
+      for (let j = Math.floor(minZ / CELL); j <= Math.floor(maxZ / CELL); j++) {
+        for (const b of this.cells.get(this.key(i, j)) ?? []) {
+          if (this.seen.has(b)) continue;
+          this.seen.add(b);
+          this.found.push(b);
+        }
+      }
+    }
+    return this.found;
+  }
+
+  /** Premier obstacle touché par le segment a→b, ou null. */
+  cast(a: Vec3, b: Vec3): { t: number; box: Box } | null {
+    let best: { t: number; box: Box } | null = null;
+    for (const target of this.near(Math.min(a.x, b.x), Math.min(a.z, b.z), Math.max(a.x, b.x), Math.max(a.z, b.z))) {
+      const t = segmentBox(a, b, target);
+      if (t !== null && (!best || t < best.t)) best = { t, box: target };
+    }
+    return best;
+  }
+}
+
+function overlaps(p: Vec3, height: number, b: Box): boolean {
+  return (
+    p.x + BODY_RADIUS > b.min.x && p.x - BODY_RADIUS < b.max.x &&
+    p.z + BODY_RADIUS > b.min.z && p.z - BODY_RADIUS < b.max.z &&
+    p.y + height > b.min.y && p.y < b.max.y
+  );
+}
+
+/** Vrai si un corps de cette hauteur tient à cet endroit sans toucher d'obstacle. */
+export function fits(pos: Vec3, height: number, colliders: Colliders): boolean {
+  return !colliders.near(pos.x - 1, pos.z - 1, pos.x + 1, pos.z + 1).some((b) => overlaps(pos, height, b));
+}
+
+/** Avance le corps d'un pas, un axe à la fois, pour glisser le long des murs et monter les marches. */
+export function moveBody(body: Body, dt: number, colliders: Colliders, ground: (x: number, z: number) => number, limit = 250): void {
+  const { pos, vel } = body;
+  const wasOnGround = body.onGround;
+  const boxes = colliders.near(pos.x - 2, pos.z - 2, pos.x + 2, pos.z + 2);
+  for (const axis of ['x', 'z'] as const) {
+    pos[axis] = Math.min(limit, Math.max(-limit, pos[axis] + vel[axis] * dt));
+    for (const b of boxes) {
+      if (!overlaps(pos, body.height, b)) continue;
+      const rise = b.max.y - pos.y;
+      if (wasOnGround && rise <= STEP_HEIGHT) {
+        const lifted = { x: pos.x, y: b.max.y, z: pos.z };
+        if (!boxes.some((o) => overlaps(lifted, body.height, o))) {
+          pos.y = b.max.y;
+          continue;
+        }
+      }
+      pos[axis] = vel[axis] > 0 ? b.min[axis] - BODY_RADIUS : b.max[axis] + BODY_RADIUS;
+      vel[axis] = 0;
+    }
   }
 
   vel.y -= GRAVITY * dt;
   pos.y += vel.y * dt;
   body.onGround = false;
   for (const b of boxes) {
-    if (!overlaps(pos, b)) continue;
+    if (!overlaps(pos, body.height, b)) continue;
     if (vel.y > 0) {
-      pos.y = b.min.y - BODY_HEIGHT;
+      pos.y = b.min.y - body.height;
     } else {
       pos.y = b.max.y;
       body.onGround = true;
     }
     vel.y = 0;
   }
-  if (pos.y <= 0) {
-    pos.y = 0;
+  const floor = ground(pos.x, pos.z);
+  // En descente, on reste collé au sol au lieu de rebondir.
+  if (pos.y <= floor || (wasOnGround && !body.onGround && vel.y <= 0 && pos.y - floor < 0.3)) {
+    pos.y = floor;
     vel.y = 0;
     body.onGround = true;
   }

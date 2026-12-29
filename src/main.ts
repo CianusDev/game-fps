@@ -2,54 +2,74 @@ import * as THREE from 'three';
 import './style.css';
 import { Assets } from './assets';
 import { Sound } from './audio';
+import { Hud } from './hud';
 import { Input, isTouch } from './input';
 import { Player } from './player';
-import { Tank, SHOT_COST } from './tank';
-import { createTargets } from './targets';
+import { QUALITIES, savedQuality, saveQuality, type QualityName } from './quality';
+import { SHOT_COST, Tank } from './tank';
+import { createTargets, lookFrom } from './targets';
 import { Water } from './water';
-import { buildWorld } from './world';
+import { World } from './world';
+import { SUN } from './world/sky';
 
 const STEP = 1 / 60;
 const byId = (id: string) => document.getElementById(id)!;
 const canvas = byId('scene') as HTMLCanvasElement;
-const shadows = !isTouch;
 document.body.classList.toggle('is-touch', isTouch);
 
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isTouch, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, isTouch ? 1.5 : 2));
-renderer.shadowMap.enabled = shadows;
+const quality = savedQuality(isTouch);
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: quality.name !== 'basse', powerPreference: 'high-performance', preserveDrawingBuffer: import.meta.env.DEV });
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+renderer.shadowMap.enabled = quality.shadowSize > 0;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.autoClear = false;
+let resolution = 1;
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(72, 1, 0.05, 400);
+const camera = new THREE.PerspectiveCamera(74, 1, 0.06, 2600);
 scene.add(camera);
 
 const playButton = byId('play') as HTMLButtonElement;
-const assets = await Assets.load((ratio) => {
-  playButton.textContent = `Chargement ${Math.round(ratio * 100)} %`;
+const playLabel = byId('play-label');
+const assets = await Assets.load(Math.min(quality.anisotropy, renderer.capabilities.getMaxAnisotropy()), (ratio) => {
+  byId('play-bar').style.transform = `scaleX(${ratio})`;
 }).catch((error: unknown) => {
-  playButton.textContent = 'Chargement impossible. Recharge la page.';
+  playLabel.textContent = 'Échec du chargement, recharge la page';
   throw error;
 });
-const world = buildWorld(scene, assets, shadows);
-const targets = createTargets(scene, assets, shadows);
-const player = new Player(camera, assets);
+
+const world = new World(scene, renderer, assets, quality);
+const { colliders, terrain } = world;
+const START = { x: -10, y: terrain.height(-10, 156), z: 156, yaw: 0.5 };
+const player = new Player(camera, assets, START);
+player.weapon.setEnvironment(scene);
+const targets = createTargets(scene, assets, terrain, colliders, quality.detailRange);
+const hud = new Hud(terrain, colliders, world.refills);
 const tank = new Tank();
 const sound = new Sound();
 const input = new Input(canvas, pause);
-player.onStep = () => sound.step();
+player.onStep = (sprinting) => {
+  const { x, y, z } = player.position;
+  sound.step(y > terrain.height(x, z) + 0.05 || terrain.padDistance(x, z) < 2 || terrain.road(x, z) < 3, sprinting);
+};
+player.onLand = () => sound.land();
 
 let score = 0;
 let time = 0;
+let playing = false;
+let sunlit = 1;
+let sunCheck = 0;
 let lastFrame = performance.now();
-const water = new Water(scene, (_target, soaked) => {
-  if (!soaked) return sound.hit();
+const water = new Water(scene, (x, z) => terrain.height(x, z), ({ target, zone, soaked, distance }) => {
+  hud.hit(soaked ? 'éliminé' : zone);
+  if (!soaked) return sound.hit(zone === 'tête');
   sound.soaked();
-  score++;
-  byId('score-value').textContent = String(score);
-  byId('score-label').textContent = score > 1 ? 'cibles trempées' : 'cible trempée';
-});
+  hud.eliminated(++score, target.place.name, distance, zone === 'tête');
+}, () => {});
 
 function resize(): void {
+  renderer.setPixelRatio(Math.min(devicePixelRatio, quality.pixelRatio) * resolution);
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
@@ -59,6 +79,7 @@ resize();
 
 function play(): void {
   sound.unlock();
+  playing = true;
   byId('menu').hidden = true;
   byId('hud').hidden = false;
   byId('touch').hidden = !isTouch;
@@ -68,12 +89,14 @@ function play(): void {
 
 function pause(): void {
   input.stop();
+  playing = false;
   sound.spray(false);
   sound.refill(false);
+  sound.sea(0);
   byId('menu').hidden = false;
   byId('hud').hidden = true;
   byId('touch').hidden = true;
-  playButton.textContent = 'Reprendre';
+  playLabel.textContent = 'Reprendre';
 }
 
 /** Confort sur téléphone. L'iPhone ne le permet pas toujours : le jeu continue alors sans. */
@@ -85,64 +108,114 @@ async function goFullscreen(): Promise<void> {
 }
 
 playButton.addEventListener('click', play);
-playButton.textContent = 'Jouer';
-playButton.disabled = false;
 byId('pause').addEventListener('click', pause);
 byId('sound').addEventListener('click', () => {
   sound.enabled = !sound.enabled;
   byId('sound').textContent = sound.enabled ? 'Son activé' : 'Son coupé';
   byId('sound').setAttribute('aria-pressed', String(sound.enabled));
 });
+byId('sensitivity').addEventListener('input', (e) => { input.sensitivity = Number((e.target as HTMLInputElement).value); });
+byId('quality').textContent = `Qualité ${quality.name}`;
+byId('quality').addEventListener('click', () => {
+  const names = Object.keys(QUALITIES) as QualityName[];
+  saveQuality(names[(names.indexOf(quality.name) + 1) % names.length]!);
+  location.reload();
+});
 
 const origin = new THREE.Vector3();
 const direction = new THREE.Vector3();
-let hint = '';
 let refilling = false;
-
-function setHint(text: string): void {
-  if (text === hint) return;
-  hint = text;
-  byId('hint').textContent = text;
-}
+let sliding = false;
 
 function step(dt: number): void {
-  const { pos } = player.body;
-  player.step(input, dt, world.boxes);
-  refilling = world.refills.some((r) => Math.hypot(pos.x - r.x, pos.z - r.z) < r.radius);
-  tank.update(dt, refilling);
-  player.pose(dt, tank.water);
-  if (input.firing && tank.shoot()) {
-    player.aim(origin, direction, world.boxes);
+  const { x, y, z } = player.position;
+  player.step(input, dt, colliders, world.floor);
+  refilling = world.refills.some((r) => Math.hypot(x - r.x, z - r.z) < r.radius && Math.abs(y - r.y) < 2.5);
+  tank.update(dt, refilling && !input.firing);
+  player.pose(dt, tank.water, sunlit);
+  if (input.firing && !player.mover.sprinting && tank.shoot()) {
+    player.fire(origin, direction, colliders);
     water.fire(origin, direction);
+    sound.shot();
   }
-  water.update(dt, world.boxes, targets);
-  if (refilling && tank.water < 99) setHint('Recharge en cours');
-  else if (tank.water < SHOT_COST) setHint('Réservoir vide : va à la piscine ou au puits');
-  else setHint('');
+  water.update(dt, colliders, targets);
+  if (refilling && tank.water < 99) hud.setHint(input.firing ? 'Relâche la détente pour remplir' : 'Remplissage du réservoir');
+  else if (tank.water < SHOT_COST) hud.setHint('Réservoir vide, rejoins un point bleu sur la carte');
+  else hud.setHint('');
+}
+
+/** L'arme s'assombrit quand le joueur passe à l'ombre d'un mur ou d'un arbre. */
+function checkSun(dt: number): void {
+  sunCheck -= dt;
+  if (sunCheck > 0) return;
+  sunCheck = 0.12;
+  const eye = camera.position;
+  const far = { x: eye.x + SUN.x * 40, y: eye.y + SUN.y * 40, z: eye.z + SUN.z * 40 };
+  const goal = colliders.cast(eye, far) ? 0 : 1;
+  sunlit += (goal - sunlit) * 0.5;
 }
 
 function advance(elapsed: number): void {
   time += elapsed;
-  world.update(time);
+  if (playing) {
+    player.turn(input, elapsed);
+    if (isTouch && (input.firing || input.aiming)) player.assist(targets, colliders, elapsed);
+    checkSun(elapsed);
+    // Petits pas réguliers : un téléphone lent garde la même physique.
+    const steps = Math.max(1, Math.ceil(elapsed / STEP - 1e-6));
+    for (let i = 0; i < steps; i++) step(elapsed / steps);
+    const { x, y, z } = player.position;
+    const slides = player.mover.stance === 'glissade';
+    if (slides && !sliding) sound.slide();
+    sliding = slides;
+    sound.spray(input.firing && tank.water >= SHOT_COST);
+    sound.refill(refilling && !input.firing && tank.water < 99);
+    sound.sea(Math.max(0.1, 1 - Math.max(0, y) / 14));
+    hud.update(elapsed, { x, z, yaw: player.yaw, water: tank.water, bloom: player.bloom, aim: player.aim });
+  } else if (playLabel.textContent !== 'Reprendre') {
+    // Survol lent du port derrière le menu.
+    const a = time * 0.025 + 0.5;
+    camera.position.set(-8 + Math.sin(a) * 58, 19, 150 + Math.cos(a) * 58);
+    camera.lookAt(-26, 8, 128);
+  }
+  lookFrom(camera);
   for (const target of targets) target.update(elapsed, camera);
-  if (!input.active) return player.pose(elapsed, tank.water);
-  player.turn(input, elapsed);
-  if (isTouch && input.firing) player.assist(targets, world.boxes, elapsed);
-  // Petits pas réguliers : un téléphone lent garde la même physique.
-  const steps = Math.max(1, Math.ceil(elapsed / STEP - 1e-6));
-  for (let i = 0; i < steps; i++) step(elapsed / steps);
-  sound.spray(input.firing && tank.water >= SHOT_COST);
-  sound.refill(refilling && tank.water < 99);
-  byId('tank-fill').style.transform = `scaleX(${tank.water / 100})`;
-  byId('tank').classList.toggle('low', tank.water < 20);
+  world.update(time, camera.position);
+}
+
+/** Baisse la résolution si l'appareil peine, plutôt que de laisser saccader. */
+const pace = { time: 0, frames: 0 };
+function watchPace(elapsed: number): void {
+  if (!playing) return;
+  pace.time += elapsed;
+  pace.frames++;
+  if (pace.time < 2) return;
+  const average = pace.time / pace.frames;
+  pace.time = pace.frames = 0;
+  if (average > 1 / 42 && resolution > 0.6) resolution = Math.max(0.6, resolution - 0.12);
+  else if (average < 1 / 57 && resolution < 1) resolution = Math.min(1, resolution + 0.06);
+  else return;
+  resize();
+}
+
+function frame(elapsed: number): void {
+  advance(elapsed);
+  renderer.clear();
+  renderer.render(scene, camera);
+  if (!playing) return;
+  renderer.clearDepth();
+  renderer.render(player.weapon.scene, player.weapon.camera);
 }
 
 renderer.setAnimationLoop(() => {
   const now = performance.now();
-  const elapsed = Math.min((now - lastFrame) / 1000, 0.1);
+  const elapsed = (now - lastFrame) / 1000;
   lastFrame = now;
-  if (elapsed > 0) advance(elapsed);
-  renderer.render(scene, camera);
+  if (elapsed <= 0) return;
+  watchPace(elapsed);
+  frame(Math.min(elapsed, 0.1));
 });
+playLabel.textContent = 'Jouer';
+playButton.disabled = false;
 
-if (import.meta.env.DEV) Object.assign(window, { game: { THREE, scene, player, tank, targets, input, world, renderer, score: () => score } });
+if (import.meta.env.DEV) Object.assign(window, { game: { THREE, scene, camera, player, tank, targets, input, world, renderer, frame, advance, lookFrom, score: () => score } });
