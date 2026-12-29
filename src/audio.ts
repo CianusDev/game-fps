@@ -37,6 +37,19 @@ export class Sound {
   refill(on: boolean): void { this.loop('water_flow-1', on ? 0.5 : 0); }
   sea(volume: number): void { this.loop('ocean_wave-2', volume * 0.3); }
 
+  /** Son d'eau qui frappe une surface, plus faible avec la distance. */
+  splash(distance: number): void {
+    const near = 1 / (1 + distance * 0.16);
+    if (near < 0.06) return;
+    this.burst(900 + Math.random() * 700, 0.6, 0.22 * near, 0.16);
+    if (Math.random() < 0.3) this.play('splash-1', 0.16 * near, 1.5 + Math.random() * 0.6);
+  }
+  /** Tir d'un soldat, entendu de loin. */
+  distantShot(distance: number): void {
+    const near = 1 / (1 + distance * 0.09);
+    this.burst(1300 + Math.random() * 300, 0.8, 0.16 * near, 0.09);
+  }
+  hurt(): void { this.burst(520, 0.7, 0.4, 0.14); this.play('splash-1', 0.3, 1.3 + Math.random() * 0.3); }
   /** Détente sèche : un souffle de pression et un coup sourd. */
   shot(): void {
     this.burst(1900 + Math.random() * 500, 0.9, 0.2, 0.085);

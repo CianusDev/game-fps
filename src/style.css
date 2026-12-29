@@ -75,6 +75,21 @@ svg { width: 56%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-li
 #ammo-fill { height: 100%; background: var(--water); transform-origin: right; }
 #ammo.low strong { color: var(--warn); }
 #ammo.low #ammo-fill { background: var(--warn); }
+#body { position: absolute; left: var(--left); bottom: 24px; width: 210px; }
+#body > div:first-child { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; color: var(--soft); }
+#body strong { font-size: 26px; line-height: 1; color: var(--ink); font-variant-numeric: tabular-nums; }
+#dry-track { height: 6px; background: rgba(243, 246, 246, 0.22); border-radius: 2px; overflow: hidden; }
+#dry-fill { height: 100%; background: var(--ink); transform-origin: left; transition: transform 0.12s; }
+#body.low strong { color: var(--warn); }
+#body.low #dry-fill { background: var(--warn); }
+#soaked { position: absolute; inset: 0; opacity: 0; transition: opacity 0.25s; background-size: 100% 100%; }
+#from { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; }
+#from i { position: absolute; left: -46px; top: -150px; width: 92px; height: 26px; border-top: 5px solid var(--water); border-radius: 50%; }
+#from.show { animation: from 0.9s ease-out; }
+@keyframes from { 0%, 45% { opacity: 1; } 100% { opacity: 0; } }
+#out { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; background: rgba(8, 26, 35, 0.62); }
+#out strong { font-size: 76px; font-weight: 700; line-height: 1; }
+#out span { font-size: 20px; color: var(--soft); }
 #pause { position: absolute; top: 14px; right: var(--right); width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 4px; background: var(--panel); pointer-events: auto; cursor: pointer; }
 
 /* --- Commandes tactiles --- */
@@ -88,6 +103,11 @@ svg { width: 56%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-li
 #aim { right: calc(var(--right) + 2px); bottom: 140px; width: 60px; height: 60px; }
 #jump { right: calc(var(--right) + 2px); bottom: 70px; }
 #crouch { right: calc(var(--right) + 30px); bottom: 6px; }
+
+.is-touch #body { left: 50%; bottom: 74px; width: 168px; margin-left: -84px; }
+.is-touch #body > div:first-child { margin-bottom: 3px; font-size: 14px; }
+.is-touch #body strong { font-size: 18px; }
+.is-touch #dry-track { height: 4px; }
 .is-touch #ammo { left: 50%; right: auto; bottom: 14px; width: 168px; margin-left: -84px; text-align: center; }
 .is-touch #ammo-name { display: none; }
 .is-touch #ammo-count strong { font-size: 32px; }

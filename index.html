@@ -10,7 +10,9 @@
     <canvas id="scene"></canvas>
 
     <div id="hud" hidden>
+      <div id="soaked"></div>
       <div id="vignette"></div>
+      <div id="from"><i></i></div>
       <div id="map"><canvas id="map-canvas" width="300" height="300"></canvas><span id="place"></span></div>
       <div id="compass"><canvas id="compass-canvas" width="720" height="64"></canvas></div>
       <div id="stats"><div><strong id="score">0</strong><span>Éliminations</span></div></div>
@@ -19,6 +21,11 @@
       <div id="hit"><i></i><i></i><i></i><i></i></div>
       <p id="hint" role="status"></p>
       <p id="arrival"></p>
+      <div id="body">
+        <div><span>Tenue sèche</span><strong id="dry">100</strong></div>
+        <div id="dry-track"><div id="dry-fill"></div></div>
+      </div>
+      <div id="out" hidden><strong>Trempé</strong><span>Retour en jeu dans un instant</span></div>
       <div id="ammo">
         <span id="ammo-name">Fusil haute pression</span>
         <div id="ammo-count"><strong id="water">100</strong><span>% eau</span></div>

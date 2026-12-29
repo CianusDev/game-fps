@@ -2,7 +2,7 @@
 
 Un battle royale où l'on s'arrose au lieu de se tirer dessus. Le jeu tourne dans le navigateur, sur ordinateur et sur téléphone.
 
-Cette étape est une **première île ouverte** : port, village, phare, dépôt et belvédère, avec des soldats d'entraînement à éliminer. « Déluge » est un nom provisoire. Les bots et la partie complète viendront ensuite.
+Cette étape est une **première île ouverte** : port, village, phare, dépôt et belvédère, avec des soldats qui patrouillent, se mettent à couvert et ripostent. « Déluge » est un nom provisoire. La partie complète (zone qui rétrécit, objets, dernier au sec) viendra ensuite.
 
 ## Lancer le jeu
 
@@ -42,7 +42,11 @@ Ouvre l'adresse « Local » affichée. Pour jouer sur téléphone, connecte-le a
 | Aide à la visée | `src/player.ts` |
 | Cadence, réservoir, recharge | `src/tank.ts` |
 | Vitesse et dégâts du jet | `src/water.ts` |
-| Soldats d'entraînement | `src/targets.ts` |
+| Comportement des soldats | `src/bot.ts` |
+| Trajets et contournement des obstacles | `src/navigation.ts` |
+| Animation des soldats | `src/rig.ts` |
+| Nombre de soldats par lieu | `src/soldiers.ts` |
+| Éclaboussures et traces mouillées | `src/splashes.ts` |
 | Relief, zones et routes | `src/terrain.ts` |
 | Bâtiments, objets et points d'eau | `src/world/places.ts` |
 | Qualité graphique | `src/quality.ts` |

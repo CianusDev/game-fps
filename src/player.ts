@@ -3,7 +3,7 @@ import type { Assets } from './assets';
 import type { Input } from './input';
 import { Mover, SPRINT } from './movement';
 import { CROUCH_HEIGHT, STAND_HEIGHT, type Colliders } from './physics';
-import type { Target } from './targets';
+import type { Soldier } from './soldiers';
 import { JET_GRAVITY, JET_SPEED } from './water';
 import { Weapon } from './weapon';
 
@@ -13,6 +13,8 @@ const FOV = 74;
 const FOV_AIM = 50;
 const ASSIST_ANGLE = 0.1;
 const ASSIST_RANGE = 60;
+const DRY_DELAY = 4;
+const DRY_PER_SECOND = 16;
 const ease = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
 
 export class Player {
@@ -22,6 +24,9 @@ export class Player {
   pitch = 0;
   /** 0 à la hanche, 1 l'œil dans le viseur. */
   aim = 0;
+  /** Tenue sèche restante : à zéro, le joueur est éliminé. */
+  dry = 100;
+  private sinceHit = 99;
   /** Appelé à chaque pas, pour le bruitage. */
   onStep: (sprinting: boolean) => void = () => {};
   onLand: () => void = () => {};
@@ -47,6 +52,33 @@ export class Player {
   get bloom(): number { return (this.spread + Math.min(1, this.speed / SPRINT) * 0.7 + (this.mover.body.onGround ? 0 : 0.8)) * (1 - this.aim * 0.9); }
   get speed(): number { return Math.hypot(this.mover.body.vel.x, this.mover.body.vel.z); }
 
+  get alive(): boolean { return this.dry > 0; }
+
+  /** Un jet ennemi le touche. Renvoie true s'il est éliminé. */
+  soak(amount: number): boolean {
+    if (!this.alive) return false;
+    this.dry = Math.max(0, this.dry - amount);
+    this.sinceHit = 0;
+    this.roll += (Math.random() - 0.5) * 0.03;
+    return !this.alive;
+  }
+
+  respawn(at: { x: number; y: number; z: number; yaw: number }): void {
+    const { body } = this.mover;
+    Object.assign(body.pos, { x: at.x, y: at.y, z: at.z });
+    body.vel.x = body.vel.y = body.vel.z = 0;
+    this.smoothY = at.y;
+    this.yaw = at.yaw;
+    this.pitch = 0;
+    this.dry = 100;
+  }
+
+  /** La tenue sèche toute seule quand on n'est plus touché. */
+  private recover(dt: number): void {
+    this.sinceHit += dt;
+    if (this.alive && this.sinceHit > DRY_DELAY) this.dry = Math.min(100, this.dry + DRY_PER_SECOND * dt);
+  }
+
   turn(input: Input, dt: number): void {
     input.zoom = 1 - this.aim * 0.45;
     const look = input.takeLook(dt);
@@ -56,7 +88,7 @@ export class Player {
   }
 
   /** Aide légère à la visée au doigt : attire le viseur vers une cible proche du centre et visible. */
-  assist(targets: readonly Target[], colliders: Colliders, dt: number): void {
+  assist(targets: readonly Soldier[], colliders: Colliders, dt: number): void {
     const eye = this.camera.position;
     let best = ASSIST_ANGLE;
     let pull: { yaw: number; pitch: number } | null = null;
@@ -82,6 +114,7 @@ export class Player {
 
   step(input: Input, dt: number, colliders: Colliders, ground: (x: number, z: number) => number): void {
     const { mover } = this;
+    this.recover(dt);
     mover.step({ move: input.move, yaw: this.yaw, sprint: input.running && !input.firing, aim: input.aiming, jump: input.jumping, crouch: input.takeCrouch() }, dt, colliders, ground);
     if (mover.landed > 4) {
       this.dip = Math.min(0.22, mover.landed * 0.018);
@@ -138,7 +171,9 @@ export class Player {
     const eye = camera.position;
     // Collé à un mur, le canon passe au travers : on tire alors depuis l'œil.
     if (colliders.cast(eye, origin)) origin.copy(eye);
-    direction.multiplyScalar(40).add(eye).sub(origin).normalize();
+    // Le jet rejoint le viseur à la distance de ce qui est visé, même tout près.
+    const wall = colliders.cast(eye, { x: eye.x + direction.x * 40, y: eye.y + direction.y * 40, z: eye.z + direction.z * 40 });
+    direction.multiplyScalar(Math.max(2, (wall?.t ?? 1) * 40)).add(eye).sub(origin).normalize();
     const spread = 0.004 + 0.016 * this.bloom;
     direction.x += (Math.random() - 0.5) * spread;
     direction.y += (Math.random() - 0.5) * spread;

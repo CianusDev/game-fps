@@ -16,11 +16,13 @@ export class Hud {
   private hint = '';
   private place = '';
   private water = -1;
+  private dry = -1;
   private wait = 0;
   private hitUntil = 0;
 
   constructor(terrain: Terrain, colliders: Colliders, private readonly refills: readonly Refill[]) {
     this.chart = drawChart(terrain, colliders);
+    byId('soaked').style.backgroundImage = `url(${wetGlass()})`;
   }
 
   update(dt: number, state: { x: number; z: number; yaw: number; water: number; bloom: number; aim: number }): void {
@@ -46,6 +48,30 @@ export class Hud {
     this.drawCompass(state.yaw);
     this.arrive(state.x, state.z);
   }
+
+  /** Tenue du joueur : barre, et eau sur les bords de l'écran quand il est trempé. */
+  setDry(dry: number): void {
+    const value = Math.ceil(dry);
+    if (value === this.dry) return;
+    this.dry = value;
+    byId('dry').textContent = String(value);
+    byId('dry-fill').style.transform = `scaleX(${value / 100})`;
+    byId('body').classList.toggle('low', value < 35);
+    byId('soaked').style.opacity = String(Math.min(1, (100 - value) / 75));
+  }
+
+  /** Indique d'où vient le jet qui vient de toucher le joueur. */
+  hurt(from: { x: number; z: number }, at: { x: number; z: number }, yaw: number): void {
+    const mark = byId('from');
+    const angle = Math.atan2(from.x - at.x, -(from.z - at.z)) + yaw;
+    mark.style.transform = `rotate(${angle}rad)`;
+    mark.classList.remove('show');
+    void mark.offsetWidth;
+    mark.classList.add('show');
+  }
+
+  /** Écran affiché entre l'élimination et le retour en jeu. */
+  out(shown: boolean): void { byId('out').hidden = !shown; }
 
   setHint(text: string): void {
     if (text === this.hint) return;
@@ -200,4 +226,41 @@ function drawChart(terrain: Terrain, colliders: Colliders): HTMLCanvasElement {
     c.fillRect(b.min.x, b.min.z, Math.max(w, 0.8), Math.max(d, 0.8));
   }
   return canvas;
+}
+
+/** Gouttes sur la visière : elles se concentrent au bord et laissent le centre lisible. */
+function wetGlass(): string {
+  const canvas = document.createElement('canvas');
+  canvas.width = 960;
+  canvas.height = 540;
+  const c = canvas.getContext('2d')!;
+  const edge = c.createRadialGradient(480, 270, 190, 480, 270, 560);
+  edge.addColorStop(0, 'rgba(120,190,215,0)');
+  edge.addColorStop(1, 'rgba(120,190,215,0.5)');
+  c.fillStyle = edge;
+  c.fillRect(0, 0, 960, 540);
+  for (let i = 0; i < 150; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const d = 0.68 + Math.random() * 0.5;
+    const x = 480 + Math.cos(a) * 480 * d;
+    const y = 270 + Math.sin(a) * 290 * d;
+    const r = 1.5 + Math.random() ** 3 * 9;
+    // Une goutte sur du verre : sombre en haut, claire en bas, parfois suivie d'une coulure.
+    if (r > 5) {
+      const trail = c.createLinearGradient(0, y - r * 9, 0, y);
+      trail.addColorStop(0, 'rgba(225,240,246,0)');
+      trail.addColorStop(1, 'rgba(225,240,246,0.2)');
+      c.fillStyle = trail;
+      c.fillRect(x - r * 0.4, y - r * 9, r * 0.8, r * 9);
+    }
+    const drop = c.createLinearGradient(0, y - r, 0, y + r * 1.3);
+    drop.addColorStop(0, 'rgba(16,40,50,0.34)');
+    drop.addColorStop(0.55, 'rgba(150,190,205,0.16)');
+    drop.addColorStop(1, 'rgba(240,250,252,0.55)');
+    c.fillStyle = drop;
+    c.beginPath();
+    c.ellipse(x, y, r * (0.75 + Math.random() * 0.3), r * (1 + Math.random() * 0.5), (Math.random() - 0.5) * 0.5, 0, Math.PI * 2);
+    c.fill();
+  }
+  return canvas.toDataURL();
 }

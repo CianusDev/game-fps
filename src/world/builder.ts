@@ -20,7 +20,7 @@ export class Builder {
     this.materials = {
       plaster: textured('plaster', { color: 0xf3ead9 }),
       blue: textured('plaster-blue', { color: 0xd9dcd2 }),
-      ruin: textured('ruin', { color: 0xe4dccf }),
+      ruin: textured('ruin', { color: 0xf6efe4, normalScale: new THREE.Vector2(0.6, 0.6) }),
       concrete: textured('concrete', { color: 0xd6d6d0 }),
       iron: textured('iron', { color: 0x8c9a9e, roughness: 0.55, metalness: 0.35 }),
       trim: new THREE.MeshStandardMaterial({ color: 0x3a2f27, roughness: 0.8 }),
